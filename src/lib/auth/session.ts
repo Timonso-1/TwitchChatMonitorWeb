@@ -5,6 +5,7 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import { adminRolePermissions, adminRoles, adminSessions, adminUserRoles, adminUsers } from "@/lib/db/schema";
 import { randomToken, sha256 } from "./crypto";
+import { pruneExpiredTrustedDevices, revokeTrustedDevices } from "./trusted-devices";
 
 export const SESSION_COOKIE_NAME = "tp_session";
 
@@ -142,8 +143,17 @@ export async function destroyCurrentSession(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-/** Beendet alle Sessions eines Accounts, optional mit Ausnahme einer Session. */
+/**
+ * Beendet alle Sessions eines Accounts, optional mit Ausnahme einer Session.
+ *
+ * Zieht die vertrauten Geraete mit: Wer hier alle Geraete abmeldet, will nicht,
+ * dass eines davon beim naechsten Mal ohne zweiten Faktor wieder hereinkommt.
+ * Die Ausnahme gilt fuer beides - beim eigenen Passwortwechsel bleiben die
+ * aktuelle Sitzung und das aktuelle Geraet bestehen.
+ */
 export async function destroyAllSessionsForUser(userUuid: string, exceptSessionId?: string): Promise<void> {
+  await revokeTrustedDevices(userUuid, Boolean(exceptSessionId));
+
   if (exceptSessionId) {
     await db
       .delete(adminSessions)
@@ -158,9 +168,10 @@ export async function destroySessionById(sessionId: string): Promise<void> {
   await db.delete(adminSessions).where(eq(adminSessions.id, sessionId));
 }
 
-/** Entfernt abgelaufene Sessions. Wird beim Login opportunistisch aufgerufen. */
+/** Entfernt abgelaufene Sessions und Geraete. Wird beim Login opportunistisch aufgerufen. */
 export async function pruneExpiredSessions(): Promise<void> {
   await db.delete(adminSessions).where(lt(adminSessions.expiresAt, new Date()));
+  await pruneExpiredTrustedDevices();
 }
 
 /** Lädt Rollen und aggregierte Rechte eines Accounts. */
