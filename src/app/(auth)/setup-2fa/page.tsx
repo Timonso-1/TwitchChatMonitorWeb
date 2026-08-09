@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { getSession } from "@/lib/auth/session";
 import { createTwoFactorSetup } from "@/lib/auth/setup";
+import { availableTrustOptions } from "@/lib/auth/trust-policy";
 import { AuthSplit } from "../auth-split";
 import { SetupTwoFactorForm } from "./setup-form";
 
@@ -55,6 +56,7 @@ export default async function SetupTwoFactorPage() {
         secretToken={setup.secretToken}
         qrCode={setup.qrCode}
         accountLabel={session.user.email}
+        trustOptions={availableTrustOptions()}
       />
     </AuthSplit>
   );

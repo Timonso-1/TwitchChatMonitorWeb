@@ -28,8 +28,13 @@ import {
   markSessionTwoFactorVerified,
   pruneExpiredSessions,
 } from "@/lib/auth/session";
-import { effectiveTrustDays } from "@/lib/auth/trust-policy";
-import { clearTrustedDeviceCookie, isDeviceTrusted, rememberDevice } from "@/lib/auth/trusted-devices";
+import { effectiveTrustDays, parseTrustDays } from "@/lib/auth/trust-policy";
+import {
+  clearTrustedDeviceCookie,
+  isDeviceTrusted,
+  rememberDevice,
+  revokeTrustedDevices,
+} from "@/lib/auth/trusted-devices";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS ?? 5);
@@ -324,15 +329,22 @@ export async function confirmTwoFactorSetup(_prev: ActionState, formData: FormDa
 
   const now = new Date();
 
+  // Der Wert kommt aus einer Radiogruppe; alles Unerwartete ergibt 0.
+  const trustDays = effectiveTrustDays(parseTrustDays(formData.get("trustDays")));
+
   await db
     .update(adminUsers)
     .set({
       totpSecret: encryptTotpSecret(secret),
       totpEnabled: true,
       totpConfirmedAt: now,
+      totpTrustDays: trustDays,
       updatedAt: now,
     })
     .where(eq(adminUsers.uuid, session.userUuid));
+
+  // Frisch eingerichtete 2FA setzt alte Geraetevertrauen zurueck.
+  await revokeTrustedDevices(session.userUuid);
 
   const recoveryCodes = await regenerateRecoveryCodes(session.userUuid);
   await markSessionTwoFactorVerified(session.id);
@@ -341,6 +353,7 @@ export async function confirmTwoFactorSetup(_prev: ActionState, formData: FormDa
     action: AUDIT_ACTIONS.TWO_FACTOR_ENABLED,
     actorUuid: session.userUuid,
     actorName: session.user.username,
+    metadata: { trustDays },
   });
 
   return successState("Zwei-Faktor-Authentifizierung ist aktiv.", { recoveryCodes });
@@ -488,8 +501,16 @@ export async function disableOwnTwoFactor(_prev: ActionState, formData: FormData
 
   await db
     .update(adminUsers)
-    .set({ totpSecret: null, totpEnabled: false, totpConfirmedAt: null, updatedAt: now })
+    .set({
+      totpSecret: null,
+      totpEnabled: false,
+      totpConfirmedAt: null,
+      totpTrustDays: 0,
+      updatedAt: now,
+    })
     .where(eq(adminUsers.uuid, session.userUuid));
+
+  await revokeTrustedDevices(session.userUuid);
 
   await writeAudit({
     action: AUDIT_ACTIONS.TWO_FACTOR_DISABLED,
