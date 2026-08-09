@@ -27,6 +27,7 @@ import {
   markSessionTwoFactorVerified,
   pruneExpiredSessions,
 } from "@/lib/auth/session";
+import { clearTrustedDeviceCookie, isDeviceTrusted } from "@/lib/auth/trusted-devices";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS ?? 5);
@@ -143,10 +144,16 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 
   await pruneExpiredSessions();
 
-  // Session anlegen: 2FA-Flag nur dann direkt true, wenn kein TOTP hinterlegt ist.
-  await createSession(user.uuid, !user.totpEnabled);
+  // Vertrautes Geraet: Der zweite Faktor entfaellt fuer die gewaehlte Dauer.
+  const trusted = user.totpEnabled && (await isDeviceTrusted(user.uuid, user.totpTrustDays));
 
-  if (user.totpEnabled) {
+  // Session anlegen: 2FA-Flag direkt true, wenn kein TOTP hinterlegt ist oder
+  // das Geraet als vertraut gilt.
+  await createSession(user.uuid, !user.totpEnabled || trusted);
+
+  if (user.totpEnabled && !trusted) {
+    // Ein abgelaufenes oder fremdes Cookie hat hier nichts mehr verloren.
+    await clearTrustedDeviceCookie();
     redirect("/login/2fa");
   }
 
@@ -159,7 +166,9 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     action: AUDIT_ACTIONS.LOGIN_SUCCESS,
     actorUuid: user.uuid,
     actorName: user.username,
-    metadata: { twoFactor: false },
+    // Ein uebersprungener Schritt bekommt kein eigenes Ereignis - sonst
+    // stuende dieselbe Anmeldung zweimal im Protokoll.
+    metadata: trusted ? { twoFactor: true, trustedDevice: true } : { twoFactor: false },
   });
 
   if (user.mustChangePassword) {
