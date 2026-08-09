@@ -4,15 +4,25 @@ import { useActionState, useState } from "react";
 import { KeyRound } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { cancelLoginAction, verifyTwoFactorAction } from "@/lib/actions/auth";
 import { IDLE_STATE } from "@/lib/actions/types";
 
-export function TwoFactorForm() {
+interface TwoFactorFormProps {
+  /** 0 = der Account will bei jeder Anmeldung gefragt werden. */
+  trustDays: number;
+}
+
+export function TwoFactorForm({ trustDays }: TwoFactorFormProps) {
   const [state, formAction] = useActionState(verifyTwoFactorAction, IDLE_STATE);
   const [mode, setMode] = useState<"totp" | "recovery">("totp");
+  // Vorausgewaehlt, weil der Nutzer die Regel bereits bewusst gesetzt hat.
+  // Der Zustand liegt ausserhalb des Formulars, damit ihn der Moduswechsel
+  // (key={mode}) nicht zuruecksetzt.
+  const [trustDevice, setTrustDevice] = useState(true);
 
   const isRecovery = mode === "recovery";
 
@@ -27,6 +37,7 @@ export function TwoFactorForm() {
       {/* key erzwingt Neuaufbau des Feldes beim Moduswechsel */}
       <form action={formAction} className="space-y-5" key={mode}>
         <input type="hidden" name="mode" value={mode} />
+        <input type="hidden" name="trustDevice" value={trustDevice ? "1" : "0"} />
 
         <div className="space-y-1.5">
           <Label htmlFor="code">{isRecovery ? "Recovery-Code" : "Authenticator-Code"}</Label>
@@ -47,6 +58,23 @@ export function TwoFactorForm() {
               : "Sechsstelliger Code aus deiner Authenticator-App."}
           </p>
         </div>
+
+        {trustDays > 0 && (
+          <div className="flex items-start gap-2.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+            <Checkbox
+              id="trust-device"
+              checked={trustDevice}
+              onCheckedChange={(checked) => setTrustDevice(checked === true)}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label htmlFor="trust-device" className="cursor-pointer font-medium">
+                Diesem Gerät {trustDays} Tage vertrauen
+              </Label>
+              <p className="text-xs text-[var(--color-subtle)]">Nur auf privaten Geräten aktivieren.</p>
+            </div>
+          </div>
+        )}
 
         <SubmitButton className="w-full" pendingLabel="Prüfen…">
           Bestätigen

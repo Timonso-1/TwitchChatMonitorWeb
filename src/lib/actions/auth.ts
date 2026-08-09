@@ -22,12 +22,14 @@ import {
   createSession,
   destroyAllSessionsForUser,
   destroyCurrentSession,
+  getRequestContext,
   getSession,
   isTwoFactorEnforced,
   markSessionTwoFactorVerified,
   pruneExpiredSessions,
 } from "@/lib/auth/session";
-import { clearTrustedDeviceCookie, isDeviceTrusted } from "@/lib/auth/trusted-devices";
+import { effectiveTrustDays } from "@/lib/auth/trust-policy";
+import { clearTrustedDeviceCookie, isDeviceTrusted, rememberDevice } from "@/lib/auth/trusted-devices";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS ?? 5);
@@ -185,6 +187,8 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 const twoFactorSchema = z.object({
   code: z.string().trim().min(1, "Code erforderlich.").max(32),
   mode: z.enum(["totp", "recovery"]).default("totp"),
+  // Das Formular schickt "1" oder "0" aus einem versteckten Feld.
+  trustDevice: z.enum(["0", "1"]).default("0"),
 });
 
 /** Schritt 2: TOTP-Code oder Recovery-Code. */
@@ -199,6 +203,7 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
   const parsed = twoFactorSchema.safeParse({
     code: formData.get("code"),
     mode: formData.get("mode") ?? "totp",
+    trustDevice: formData.get("trustDevice") ?? "0",
   });
 
   if (!parsed.success) return fromZodError(parsed.error);
@@ -209,6 +214,7 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
       username: adminUsers.username,
       totpSecret: adminUsers.totpSecret,
       totpEnabled: adminUsers.totpEnabled,
+      totpTrustDays: adminUsers.totpTrustDays,
       mustChangePassword: adminUsers.mustChangePassword,
     })
     .from(adminUsers)
@@ -255,6 +261,22 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
     actorUuid: user.uuid,
     actorName: user.username,
   });
+
+  // Der Recovery-Code gilt als vollwertiger zweiter Faktor und darf das
+  // Geraet ebenfalls merken.
+  const trustDays = effectiveTrustDays(user.totpTrustDays);
+
+  if (parsed.data.trustDevice === "1" && trustDays > 0) {
+    await rememberDevice(user.uuid, trustDays, await getRequestContext());
+
+    await writeAudit({
+      action: AUDIT_ACTIONS.TRUSTED_DEVICE_ADDED,
+      actorUuid: user.uuid,
+      actorName: user.username,
+      metadata: { days: trustDays },
+    });
+  }
+
   await writeAudit({
     action: AUDIT_ACTIONS.LOGIN_SUCCESS,
     actorUuid: user.uuid,
