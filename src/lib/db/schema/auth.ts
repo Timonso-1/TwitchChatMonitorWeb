@@ -31,6 +31,8 @@ export const adminUsers = mysqlTable(
     totpSecret: varchar("totp_secret", { length: 512 }),
     totpEnabled: boolean("totp_enabled").notNull().default(false),
     totpConfirmedAt: datetime("totp_confirmed_at"),
+    /** 0 = bei jeder Anmeldung nach 2FA fragen, sonst 7, 21 oder 30 Tage. */
+    totpTrustDays: int("totp_trust_days").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
     failedLoginAttempts: int("failed_login_attempts").notNull().default(0),
@@ -126,6 +128,35 @@ export const adminSessions = mysqlTable(
     primaryKey({ columns: [table.id] }),
     index("idx_admin_sessions_user").on(table.userUuid),
     index("idx_admin_sessions_expires").on(table.expiresAt),
+  ],
+);
+
+/**
+ * Browser, an denen der zweite Faktor fuer eine begrenzte Zeit entfaellt.
+ *
+ * Aufgebaut wie `admin_sessions`: In der Datenbank steht nur der SHA-256-Hash
+ * des Tokens, der Klartext liegt im Cookie `tp_trusted_device`. Massgeblich ist
+ * allein `expires_at` - anders als bei der Session wird es nie verlaengert,
+ * sonst waeren "30 Tage" bei taeglicher Nutzung unbegrenzt.
+ */
+export const adminTrustedDevices = mysqlTable(
+  "admin_trusted_devices",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    userUuid: char("user_uuid", { length: 36 }).notNull(),
+    tokenHash: char("token_hash", { length: 64 }).notNull(),
+    userAgent: varchar("user_agent", { length: 255 }),
+    ipAddress: varchar("ip_address", { length: 45 }),
+    createdAt: datetime("created_at").notNull(),
+    /** Reine Anzeige - verlaengert die Gueltigkeit nicht. */
+    lastUsedAt: datetime("last_used_at").notNull(),
+    expiresAt: datetime("expires_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("uq_trusted_devices_token").on(table.tokenHash),
+    index("idx_trusted_devices_user").on(table.userUuid),
+    index("idx_trusted_devices_expires").on(table.expiresAt),
   ],
 );
 
@@ -235,6 +266,98 @@ export const adminWatchTerms = mysqlTable(
   ],
 );
 
+/**
+ * Farbige Markierungen an Zuschauern ("beobachten", "vertraut", "gesperrt").
+ *
+ * Bewusst getrennt von den Notizen: Eine Markierung ist ein einzelner Zustand,
+ * nach dem sich Listen filtern lassen. Eine Notiz ist Fliesstext und beantwortet
+ * die Frage nach dem Warum. Die zulaessigen Schluessel stehen in `lib/viewer-flags.ts`.
+ */
+export const adminViewerFlags = mysqlTable(
+  "admin_viewer_flags",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    viewerUserId: varchar("viewer_user_id", { length: 32 }).notNull(),
+    /** Denormalisiert, damit Listen ohne Join auf `users` auskommen. */
+    viewerUserName: varchar("viewer_user_name", { length: 64 }).notNull(),
+    /** "watch" | "trusted" | "blocked" – siehe VIEWER_FLAGS. */
+    flag: varchar("flag", { length: 24 }).notNull(),
+    /** Kurze Begruendung, optional. */
+    note: varchar("note", { length: 255 }),
+    createdByUuid: char("created_by_uuid", { length: 36 }),
+    createdByName: varchar("created_by_name", { length: 96 }),
+    createdAt: datetime("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    // Eine Markierung je Art und Zuschauer – doppelte Vergabe ist kein neuer Zustand.
+    uniqueIndex("uq_viewer_flags_viewer_flag").on(table.viewerUserId, table.flag),
+    index("idx_viewer_flags_flag").on(table.flag),
+  ],
+);
+
+/**
+ * Ziele, an die Wortfilter-Treffer gemeldet werden.
+ *
+ * Loest die einzelne Umgebungsvariable `WATCHLIST_WEBHOOK_URL` ab: Ziele lassen
+ * sich hier im Panel pflegen, auf einen Channel eingrenzen und ab einer
+ * gewaehlten Stufe ausloesen. Die Variable bleibt als Rueckfallebene bestehen.
+ */
+export const adminAlertTargets = mysqlTable(
+  "admin_alert_targets",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    name: varchar("name", { length: 96 }).notNull(),
+    /** "discord" | "webhook" – bestimmt das Format der Nutzlast. */
+    kind: varchar("kind", { length: 16 }).notNull().default("discord"),
+    url: varchar("url", { length: 512 }).notNull(),
+    /** Meldet erst ab dieser Stufe: "info" | "warning" | "critical". */
+    minSeverity: varchar("min_severity", { length: 16 }).notNull().default("critical"),
+    /** Nur Treffer aus diesem Channel; leer = alle. */
+    channelUuid: char("channel_uuid", { length: 36 }),
+    active: boolean("active").notNull().default(true),
+    /** Zeitpunkt und Ergebnis der letzten Zustellung – fuer die Statusanzeige. */
+    lastSentAt: datetime("last_sent_at"),
+    lastError: varchar("last_error", { length: 255 }),
+    createdByUuid: char("created_by_uuid", { length: 36 }),
+    createdByName: varchar("created_by_name", { length: 96 }),
+    createdAt: datetime("created_at").notNull(),
+    updatedAt: datetime("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.id] }), index("idx_alert_targets_active").on(table.active)],
+);
+
+/**
+ * Protokoll der verschickten Alarme.
+ *
+ * Zwei Aufgaben: Es beantwortet die Frage "ist das rausgegangen?" und
+ * verhindert ueber den eindeutigen Schluessel, dass dieselbe Nachricht nach
+ * einem Neustart ein zweites Mal gemeldet wird.
+ */
+export const adminAlertDeliveries = mysqlTable(
+  "admin_alert_deliveries",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    targetId: bigint("target_id", { mode: "number" }).notNull(),
+    /** Zeilen-ID aus `messages`, nicht die Twitch-Nachrichten-ID. */
+    messageRowId: bigint("message_row_id", { mode: "number" }).notNull(),
+    channelName: varchar("channel_name", { length: 64 }).notNull(),
+    userName: varchar("user_name", { length: 64 }).notNull(),
+    severity: varchar("severity", { length: 16 }).notNull(),
+    /** Getroffene Begriffe, kommasepariert – reicht fuer die Anzeige. */
+    terms: varchar("terms", { length: 255 }).notNull(),
+    /** "sent" | "failed" */
+    status: varchar("status", { length: 16 }).notNull(),
+    error: varchar("error", { length: 255 }),
+    createdAt: datetime("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("uq_alert_deliveries_target_message").on(table.targetId, table.messageRowId),
+    index("idx_alert_deliveries_created").on(table.createdAt),
+  ],
+);
+
 export const adminAuditLog = mysqlTable(
   "admin_audit_log",
   {
@@ -308,3 +431,10 @@ export type NewViewerNote = typeof adminViewerNotes.$inferInsert;
 export type ViewerProfile = typeof adminViewerProfiles.$inferSelect;
 export type WatchTerm = typeof adminWatchTerms.$inferSelect;
 export type NewWatchTerm = typeof adminWatchTerms.$inferInsert;
+export type ViewerFlagRow = typeof adminViewerFlags.$inferSelect;
+export type NewViewerFlagRow = typeof adminViewerFlags.$inferInsert;
+export type AlertTarget = typeof adminAlertTargets.$inferSelect;
+export type NewAlertTarget = typeof adminAlertTargets.$inferInsert;
+export type AlertDelivery = typeof adminAlertDeliveries.$inferSelect;
+export type TrustedDevice = typeof adminTrustedDevices.$inferSelect;
+export type NewTrustedDevice = typeof adminTrustedDevices.$inferInsert;
