@@ -33,6 +33,7 @@ import {
   clearTrustedDeviceCookie,
   isDeviceTrusted,
   rememberDevice,
+  revokeTrustedDevice,
   revokeTrustedDevices,
 } from "@/lib/auth/trusted-devices";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
@@ -534,6 +535,91 @@ export async function revokeOwnSession(formData: FormData): Promise<void> {
   await db
     .delete(adminSessions)
     .where(and(eq(adminSessions.id, sessionId), eq(adminSessions.userUuid, session.userUuid)));
+
+  revalidatePath("/profile");
+}
+
+/** Stellt ein, wie oft nach dem zweiten Faktor gefragt wird. */
+export async function updateTrustPolicyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  const [user] = await db
+    .select({ totpEnabled: adminUsers.totpEnabled, totpTrustDays: adminUsers.totpTrustDays })
+    .from(adminUsers)
+    .where(eq(adminUsers.uuid, session.userUuid))
+    .limit(1);
+
+  if (!user?.totpEnabled) {
+    return errorState("Zwei-Faktor-Authentifizierung ist für diesen Account nicht aktiv.");
+  }
+
+  const trustDays = effectiveTrustDays(parseTrustDays(formData.get("trustDays")));
+
+  if (trustDays === user.totpTrustDays) {
+    return successState("Einstellung unverändert.");
+  }
+
+  await db
+    .update(adminUsers)
+    .set({ totpTrustDays: trustDays, updatedAt: new Date() })
+    .where(eq(adminUsers.uuid, session.userUuid));
+
+  // "Bei jeder Anmeldung" muss sofort gelten, sonst waere die Einstellung
+  // eine Luege: vorhandene Geraete verlieren ihr Vertrauen.
+  if (trustDays === 0) {
+    await revokeTrustedDevices(session.userUuid);
+  }
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUST_POLICY_CHANGED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { from: user.totpTrustDays, to: trustDays },
+  });
+
+  revalidatePath("/profile");
+
+  return successState(
+    trustDays === 0
+      ? "Ab sofort wird bei jeder Anmeldung nach 2FA gefragt."
+      : `Vertraute Geräte fragen für ${trustDays} Tage nicht mehr nach 2FA.`,
+  );
+}
+
+/** Entzieht einem einzelnen Geraet das Vertrauen. */
+export async function revokeTrustedDeviceAction(formData: FormData): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  const id = Number(formData.get("deviceId"));
+  if (!Number.isInteger(id) || id <= 0) return;
+
+  await revokeTrustedDevice(session.userUuid, id);
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUSTED_DEVICE_REVOKED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { count: 1 },
+  });
+
+  revalidatePath("/profile");
+}
+
+/** Entzieht allen Geraeten das Vertrauen, auch dem aktuellen. */
+export async function revokeAllTrustedDevicesAction(): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  await revokeTrustedDevices(session.userUuid);
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUSTED_DEVICE_REVOKED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { all: true },
+  });
 
   revalidatePath("/profile");
 }
