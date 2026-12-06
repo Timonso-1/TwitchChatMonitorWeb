@@ -17,6 +17,7 @@ export type NavCountKey =
   | "moderation"
   | "watchlist"
   | "watchboard"
+  | "alertTargets"
   | "accounts"
   | "roles"
   | "audit";
@@ -64,6 +65,41 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    label: "Auswertung",
+    items: [
+      {
+        href: "/analytics/heatmap",
+        label: "Aktivitätszeiten",
+        icon: "Flame",
+        permission: PERMISSIONS.ANALYTICS_VIEW,
+      },
+      {
+        href: "/analytics/retention",
+        label: "Wiederkehrer",
+        icon: "Repeat",
+        permission: PERMISSIONS.ANALYTICS_VIEW,
+      },
+      {
+        href: "/analytics/compare",
+        label: "Channel-Vergleich",
+        icon: "GitCompareArrows",
+        permission: PERMISSIONS.ANALYTICS_VIEW,
+      },
+      {
+        href: "/analytics/revenue",
+        label: "Abos & Bits",
+        icon: "Gift",
+        permission: PERMISSIONS.ANALYTICS_VIEW,
+      },
+      {
+        href: "/analytics/raids",
+        label: "Raids",
+        icon: "Swords",
+        permission: PERMISSIONS.ANALYTICS_VIEW,
+      },
+    ],
+  },
+  {
     label: "Chat",
     items: [
       { href: "/live", label: "Live-Chat", icon: "Radar", permission: PERMISSIONS.CHAT_LIVE },
@@ -80,6 +116,14 @@ export const NAVIGATION: NavSection[] = [
         icon: "MessageSquare",
         permission: PERMISSIONS.MESSAGES_VIEW,
         countKey: "messages",
+        // Exakt, damit /messages/threads nicht beide Einträge hervorhebt.
+        exact: true,
+      },
+      {
+        href: "/messages/threads",
+        label: "Antwortverläufe",
+        icon: "MessagesSquare",
+        permission: PERMISSIONS.MESSAGES_VIEW,
       },
       { href: "/events", label: "Events", icon: "Zap", permission: PERMISSIONS.EVENTS_VIEW, countKey: "events" },
       // Emotes bewusst ohne Zahl: Verwendungen stecken im nicht indizierbaren
@@ -97,6 +141,20 @@ export const NAVIGATION: NavSection[] = [
         icon: "ShieldAlert",
         permission: PERMISSIONS.MODERATION_VIEW,
         countKey: "moderation",
+        // Exakt, damit die Unterseiten Risiko und Spam eigenständig bleiben.
+        exact: true,
+      },
+      {
+        href: "/moderation/risk",
+        label: "Risiko-Ranking",
+        icon: "AlertOctagon",
+        permission: PERMISSIONS.MODERATION_RISK,
+      },
+      {
+        href: "/moderation/spam",
+        label: "Spam-Verdacht",
+        icon: "Bot",
+        permission: PERMISSIONS.MODERATION_RISK,
       },
       {
         href: "/watchlist",
@@ -104,6 +162,15 @@ export const NAVIGATION: NavSection[] = [
         icon: "Radar",
         permission: PERMISSIONS.WATCHLIST_VIEW,
         countKey: "watchlist",
+      },
+      {
+        // Bewusst nicht unter /watchlist: Dort liegt bereits die Trefferliste
+        // als Unterseite, und ein Präfixtreffer würde beide Einträge hervorheben.
+        href: "/alerts",
+        label: "Alarmziele",
+        icon: "BellRing",
+        permission: PERMISSIONS.WATCHLIST_ALERTS,
+        countKey: "alertTargets",
       },
       {
         href: "/watchboard",

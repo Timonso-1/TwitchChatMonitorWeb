@@ -4,6 +4,7 @@ import { count, sql } from "drizzle-orm";
 import type { MySqlTable } from "drizzle-orm/mysql-core";
 import { db } from "@/lib/db";
 import {
+  adminAlertTargets,
   adminAuditLog,
   adminRoles,
   adminUsers,
@@ -55,6 +56,7 @@ const LOADERS: Record<NavCountKey, () => Promise<number>> = {
       .from(adminViewerNotes);
     return row?.value ?? 0;
   }),
+  alertTargets: cached("alertTargets", SHORT, () => totalRows(adminAlertTargets)),
   accounts: cached("accounts", SHORT, () => totalRows(adminUsers)),
   roles: cached("roles", SHORT, () => totalRows(adminRoles)),
   audit: cached("audit", LONG, () => totalRows(adminAuditLog)),
