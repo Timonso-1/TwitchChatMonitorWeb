@@ -14,6 +14,7 @@ import {
   Flame,
   Gift,
   GitCompareArrows,
+  Inbox,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -78,6 +79,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   AlertOctagon,
   Bot,
   BellRing,
+  Inbox,
 };
 
 export interface AppShellUser {
