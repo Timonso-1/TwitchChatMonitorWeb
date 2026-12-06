@@ -48,6 +48,11 @@ Die panel-eigenen Tabellen anlegen — die Dateien in dieser Reihenfolge einspie
 3. `sql/004_viewer_profiles.sql` — Zwischenspeicher für Twitch-Profilbilder
 4. `sql/005_twitch_link.sql` — Twitch-Verknüpfung der Panel-Accounts
 5. `sql/006_watch_terms.sql` — Wortfilter und die zugehörigen Rechte
+6. `sql/009_viewer_flags.sql` — Zuschauer-Markierungen, Rechte für Markierungen, Auswertungen und Risiko
+7. `sql/010_alert_targets.sql` — Alarmziele, Zustellprotokoll und das zugehörige Recht
+
+> `sql/007_performance_indexes.sql` und `sql/008_drop_channel_fks.sql` sind optionale Wartungsskripte
+> und gehören nicht in die Reihenfolge oben.
 
 In HeidiSQL: Datenbank auswählen, **Datei → SQL-Datei öffnen**, dann **F9**.
 
@@ -115,7 +120,10 @@ Beim ersten Login wirst du zur Passwortänderung und zur 2FA-Einrichtung geführ
 | `admin_sessions`         | Aktive Sitzungen (ID = SHA-256 des Cookie-Tokens)            |
 | `admin_recovery_codes`   | Einmal verwendbare 2FA-Wiederherstellungscodes               |
 | `admin_viewer_notes`     | Interne Notizen zu Twitch-Zuschauern                         |
+| `admin_viewer_flags`     | Markierungen an Zuschauern (beobachten, vertraut, gesperrt)  |
 | `admin_viewer_profiles`  | Zwischenspeicher für Profilbilder aus der Twitch-API         |
+| `admin_alert_targets`    | Ziele, an die Wortfilter-Treffer gemeldet werden             |
+| `admin_alert_deliveries` | Zustellprotokoll der Alarme, verhindert Doppelmeldungen      |
 | `admin_audit_log`        | Protokoll aller sicherheitsrelevanten Vorgänge               |
 
 ### Twitch-Rohwerte
@@ -150,8 +158,49 @@ Notizen sind über drei eigene Rechte geregelt: `viewers.notes_view`, `viewers.n
 `viewers.notes_delete`. Eigene Notizen darf jeder mit Schreibrecht bearbeiten und löschen —
 fremde nur mit `viewers.notes_delete`.
 
+Weitere eigenständige Rechte:
+
+| Recht                  | Umfang                                                                 |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `analytics.view`       | Aktivitätszeiten, Wiederkehrer, Channel-Vergleich, Abos & Bits, Raids   |
+| `moderation.risk`      | Risiko-Ranking und Spam-Verdacht                                       |
+| `watchlist.alerts`     | Alarmziele anlegen, testen und entfernen                               |
+| `viewers.flags_manage` | Markierungen setzen und entfernen (Ansehen genügt `viewers.view`)      |
+
 Abhängige Rechte werden serverseitig automatisch ergänzt: Wer `channels.create` erhält, bekommt
 implizit auch `channels.view`.
+
+## Auswertungen
+
+| Seite                  | Frage, die sie beantwortet                                                   |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| Aktivitätszeiten       | Wann lebt der Chat? Wochentag × Stunde als Raster                            |
+| Wiederkehrer           | Wie viele Erstchatter kommen zurück? Wochenkohorten mit Quoten               |
+| Channel-Vergleich      | Welcher von zwei Channels läuft besser? Gleiche Kennzahlen nebeneinander     |
+| Abos & Bits            | Was bringt der Chat ein? Stückzahlen nach Stufe, Schenker- und Bits-Rangliste |
+| Raids                  | Wer raidet wen, und wie viel Publikum kommt tatsächlich mit?                 |
+| Antwortverläufe        | Worüber wurde geredet? Nutzt `reply_to_message_id` aus den Nachrichten       |
+
+Die Zahlen bei **Abos & Bits** sind bewusst Stückzahlen. Was Twitch auszahlt, hängt von Vertrag,
+Region und Abzügen ab und steht in diesen Daten nicht — eine Euro-Angabe wäre geraten.
+
+## Auffälligkeiten und Alarme
+
+Drei Listen mit klar getrennten Aufgaben:
+
+- **Beobachtungsliste** (`/watchboard`) — wen das Team von Hand vermerkt hat. Grundlage sind Notizen.
+- **Risiko-Ranking** (`/moderation/risk`) — was die Daten selbst hergeben: Maßnahmen, gelöschte
+  Nachrichten, Wortfilter-Treffer und die Verbreitung über mehrere Channels. Die Gewichtung steht in
+  `src/lib/risk.ts` und ist dort mit Tests hinterlegt.
+- **Spam-Verdacht** (`/moderation/spam`) — Wiederholungsquote, derselbe Text in mehreren Channels,
+  Linkanteil und Taktung. Kein Signal allein löst etwas aus; die Bewertung summiert mehrere
+  (`src/lib/spam.ts`).
+
+**Alarmziele** (`/alerts`) bestimmen, wohin Treffer gemeldet werden: mehrere Ziele, je mit
+Stufen-Schwelle und optionalem Channel-Bezug, als Discord-Webhook oder allgemeines JSON. Der Versand
+läuft als Polling im Serverprozess (`src/lib/watchlist-alerts.ts`), niemand muss das Panel offen
+halten. Jede Zustellung landet im Protokoll; der eindeutige Schlüssel aus Ziel und Nachricht
+verhindert, dass ein Neustart dieselben Treffer erneut meldet.
 
 ## Sicherheitsmerkmale
 
@@ -173,11 +222,13 @@ src/
 │   ├── (auth)/              Login, 2FA-Bestätigung, 2FA-Setup, Passwortwechsel
 │   ├── (panel)/             Geschützter Bereich mit Sidebar
 │   │   ├── dashboard/
+│   │   ├── analytics/       Heatmap, Kohorten, Channel-Vergleich, Abos & Bits, Raids
 │   │   ├── channels/        Liste, Detail, CRUD
-│   │   ├── messages/        Suche + CSV-Export (Route Handler)
+│   │   ├── messages/        Suche + CSV-Export (Route Handler), Antwortverläufe
 │   │   ├── events/
-│   │   ├── moderation/
-│   │   ├── viewers/         Liste und Chatter-Profil (Notizen, Verläufe)
+│   │   ├── moderation/      Log sowie Risiko-Ranking und Spam-Verdacht
+│   │   ├── alerts/          Alarmziele für Wortfilter-Treffer
+│   │   ├── viewers/         Liste und Chatter-Profil (Notizen, Markierungen, Verläufe)
 │   │   ├── accounts/        Liste, Detail, Sicherheitsaktionen
 │   │   ├── roles/           Rollen-Editor mit Rechte-Matrix
 │   │   ├── audit/
@@ -350,3 +401,4 @@ Umschalten lässt sich das Theme im Account-Menü am Fuß der Seitenleiste sowie
 - `secure`-Cookies werden nur bei `NODE_ENV=production` gesetzt – im Produktivbetrieb ist HTTPS Pflicht.
 - Abgelaufene Sessions werden bei jedem Login opportunistisch aufgeräumt.
 - `ENFORCE_2FA=true` (Standard) zwingt jeden Account zur 2FA-Einrichtung vor der ersten Nutzung.
+- `TRUSTED_DEVICE_MAX_DAYS=30` (Standard) begrenzt, wie lange ein vertrauter Browser die 2FA-Abfrage überspringen darf; `0` schaltet die Funktion ab.

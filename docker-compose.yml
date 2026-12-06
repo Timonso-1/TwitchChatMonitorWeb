@@ -1,0 +1,58 @@
+# Lokaler Stack zum Ausprobieren: eigene MariaDB + Panel aus dem Dockerfile.
+# Komplett getrennt von der .env (die auf die echte Bot-Datenbank zeigen kann).
+#
+#   docker compose up -d --build
+#   npm run seed   (mit den Werten aus dem Kommentar unten, siehe README)
+#
+# Die SQL-Dateien aus ./sql werden beim ERSTEN Start der Datenbank in
+# alphabetischer Reihenfolge eingespielt. 008 fehlt absichtlich: es entfernt
+# Fremdschluessel, die nur das echte Bot-Schema hat, nicht das Referenzschema.
+# Neue Migrationen hier ergaenzen. Zuruecksetzen: docker compose down -v
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: local-root
+      MARIADB_DATABASE: twitch_panel
+    ports:
+      - "13307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./sql/001_admin_schema.sql:/docker-entrypoint-initdb.d/001_admin_schema.sql:ro
+      - ./sql/002_twitch_schema_reference.sql:/docker-entrypoint-initdb.d/002_twitch_schema_reference.sql:ro
+      - ./sql/003_viewer_notes.sql:/docker-entrypoint-initdb.d/003_viewer_notes.sql:ro
+      - ./sql/004_viewer_profiles.sql:/docker-entrypoint-initdb.d/004_viewer_profiles.sql:ro
+      - ./sql/005_twitch_link.sql:/docker-entrypoint-initdb.d/005_twitch_link.sql:ro
+      - ./sql/006_watch_terms.sql:/docker-entrypoint-initdb.d/006_watch_terms.sql:ro
+      - ./sql/007_performance_indexes.sql:/docker-entrypoint-initdb.d/007_performance_indexes.sql:ro
+      - ./sql/009_viewer_flags.sql:/docker-entrypoint-initdb.d/009_viewer_flags.sql:ro
+      - ./sql/010_alert_targets.sql:/docker-entrypoint-initdb.d/010_alert_targets.sql:ro
+      - ./sql/011_trusted_devices.sql:/docker-entrypoint-initdb.d/011_trusted_devices.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: local-root
+      DB_NAME: twitch_panel
+      # Nur fuer lokal: fester Schluessel, damit 2FA-Secrets Neustarts ueberleben.
+      ENCRYPTION_KEY: bG9jYWwtZGV2LWtleS0wMTIzNDU2Nzg5YWJjZGVmISE=
+      APP_URL: http://localhost:3000
+      ENFORCE_2FA: "false"
+      ENFORCE_TWITCH_LINK: "false"
+      SHOW_PUBLIC_STATUS: "true"
+
+volumes:
+  db-data:
