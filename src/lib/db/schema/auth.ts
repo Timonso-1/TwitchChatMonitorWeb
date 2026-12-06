@@ -461,7 +461,29 @@ export const adminSavedViews = mysqlTable(
   (table) => [primaryKey({ columns: [table.id] }), uniqueIndex("uq_saved_views_user_href").on(table.userUuid, table.href)],
 );
 
-export type SavedView = typeof adminSavedViews.$inferSelect;
+/** Browser-Anmeldungen fuer Web Push; siehe lib/push.ts. */
+export const adminPushSubscriptions = mysqlTable(
+  "admin_push_subscriptions",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    userUuid: char("user_uuid", { length: 36 }).notNull(),
+    /** SHA-256 des Endpunkts - der Endpunkt selbst ist fuer einen Index zu lang. */
+    endpointHash: char("endpoint_hash", { length: 64 }).notNull(),
+    endpoint: varchar("endpoint", { length: 1024 }).notNull(),
+    p256dh: varchar("p256dh", { length: 128 }).notNull(),
+    auth: varchar("auth", { length: 64 }).notNull(),
+    userAgent: varchar("user_agent", { length: 255 }),
+    createdAt: datetime("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("uq_push_subscriptions_endpoint").on(table.endpointHash),
+    index("idx_push_subscriptions_user").on(table.userUuid),
+  ],
+);
+
+export type PushSubscriptionRow = typeof adminPushSubscriptions.$inferSelect;
+export type SavedView =typeof adminSavedViews.$inferSelect;
 export type AlertTriage =typeof adminAlertTriage.$inferSelect;
 export type ViewerFlagRow = typeof adminViewerFlags.$inferSelect;
 export type NewViewerFlagRow = typeof adminViewerFlags.$inferInsert;

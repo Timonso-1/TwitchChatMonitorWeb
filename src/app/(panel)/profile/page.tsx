@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { AlertTriangle, CheckCircle2, KeyRound, Palette, ShieldCheck, ShieldOff } from "lucide-react";
+import { PushNotificationsCard } from "@/components/push-notifications-card";
 import { RoleChip } from "@/components/role-chip";
 import { SessionDevice } from "@/components/session-device";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -15,7 +16,8 @@ import { ProfilePasswordForm } from "./profile-password-form";
 import { ProfileTwoFactorPanel } from "./profile-two-factor-panel";
 import { revokeOwnSession } from "@/lib/actions/auth";
 import { requireSession } from "@/lib/auth/guard";
-import { PERMISSION_GROUPS, WILDCARD_PERMISSION } from "@/lib/auth/permissions";
+import { PERMISSIONS, PERMISSION_GROUPS, WILDCARD_PERMISSION, hasPermission } from "@/lib/auth/permissions";
+import { getVapidConfig } from "@/lib/push-server";
 import { isTwoFactorEnforced } from "@/lib/auth/session";
 import { availableTrustOptions } from "@/lib/auth/trust-policy";
 import { listTrustedDevices } from "@/lib/auth/trusted-devices";
@@ -313,6 +315,10 @@ export default async function ProfilePage() {
               )}
             </CardContent>
           </Card>
+
+          {hasPermission(session.user.permissions, PERMISSIONS.WATCHLIST_VIEW) && (
+            <PushNotificationsCard vapidPublicKey={getVapidConfig()?.publicKey ?? null} />
+          )}
 
           {account.totpEnabled && trustOptions.length > 1 && (
             <TrustedDevicesCard

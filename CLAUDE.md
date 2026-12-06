@@ -60,6 +60,10 @@ The panel tables have no foreign keys to `admin_users`: clean them up in `delete
 - The statement timeout is 15 s (`src/lib/db/index.ts`). Prefer indexed ranges and cache heavy aggregates.
 - Health: `/api/health` is liveness only (no DB, used by the Docker `HEALTHCHECK`);
   `/api/health/ready` also checks the database (for monitoring).
+- Web Push (`src/lib/push.ts`, `push-server.ts`, `public/sw.js`): off unless `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and
+  `VAPID_SUBJECT` are set (`npm run genkeys`). The server sends only to push-service hosts on an allowlist
+  (SSRF protection); keep that check when touching subscriptions. `web-push` 4 is ESM-only: use named imports.
+  `tsc` does not catch import-shape errors for it; run `npm run build` or the Docker build.
 - 2FA, trusted devices and login lockout are security-sensitive. Change them with tests and read
   `docs/superpowers/specs/2026-08-09-trusted-devices-design.md` first.
 
