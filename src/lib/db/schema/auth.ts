@@ -448,7 +448,21 @@ export const adminAlertTriage = mysqlTable(
   (table) => [primaryKey({ columns: [table.messageId] }), index("idx_alert_triage_status").on(table.status)],
 );
 
-export type AlertTriage = typeof adminAlertTriage.$inferSelect;
+/** Gespeicherte Ansichten (Favoriten samt Filtern) je Account; siehe lib/saved-views.ts. */
+export const adminSavedViews = mysqlTable(
+  "admin_saved_views",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().notNull(),
+    userUuid: char("user_uuid", { length: 36 }).notNull(),
+    name: varchar("name", { length: 80 }).notNull(),
+    href: varchar("href", { length: 300 }).notNull(),
+    createdAt: datetime("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.id] }), uniqueIndex("uq_saved_views_user_href").on(table.userUuid, table.href)],
+);
+
+export type SavedView = typeof adminSavedViews.$inferSelect;
+export type AlertTriage =typeof adminAlertTriage.$inferSelect;
 export type ViewerFlagRow = typeof adminViewerFlags.$inferSelect;
 export type NewViewerFlagRow = typeof adminViewerFlags.$inferInsert;
 export type AlertTarget = typeof adminAlertTargets.$inferSelect;
