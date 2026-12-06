@@ -30,6 +30,9 @@ CI runs typecheck, tests and the production build. Run typecheck and tests befor
 variables on the command line instead of editing `.env`. `seed:demo` refuses anything but a local host.
 `DEMO_SCALE=60` produces roughly 460k messages for load checks.
 
+`scripts/migrate.mjs` is plain JavaScript on purpose: the production image has no `tsx`, only `sql/` and this runner,
+so `npm run migrate` works inside the container (`--status` is read-only). Do not turn it back into TypeScript.
+
 Schema changes are plain SQL files in `sql/`, numbered and applied in order by `npm run migrate`.
 Write them idempotently (`IF NOT EXISTS` / `IF EXISTS`). A new table also needs its Drizzle definition in
 `src/lib/db/schema/auth.ts`. `sql/` is mounted into the Docker database on its first start.

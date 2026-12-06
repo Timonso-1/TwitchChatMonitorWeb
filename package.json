@@ -15,7 +15,7 @@
     "db:studio": "drizzle-kit studio",
     "seed": "tsx scripts/seed.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
-    "migrate": "tsx scripts/migrate.ts",
+    "migrate": "node scripts/migrate.mjs",
     "genkeys": "tsx scripts/generate-keys.ts"
   },
   "dependencies": {
