@@ -9,6 +9,7 @@ import { RangeSelector } from "@/components/range-selector";
 import { StatCard } from "@/components/stat-card";
 import { TwitchProfileLink } from "@/components/twitch-profile-link";
 import { ViewerAvatar } from "@/components/viewer-avatar";
+import { ViewerFlagBadges } from "@/components/viewer-flag-badges";
 import { Badge } from "@/components/ui/badge";
 import { PanelSurface } from "@/components/panel-surface";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,7 @@ import { requirePermission } from "@/lib/auth/guard";
 import { PERMISSIONS, hasPermission } from "@/lib/auth/permissions";
 import { listViewers } from "@/lib/queries/twitch";
 import { countNotesForViewers } from "@/lib/queries/viewer-profile";
+import { getViewerFlagMap } from "@/lib/queries/viewer-flags";
 import { getReturningViewers, getViewerTrend } from "@/lib/queries/trends";
 import { TREND_PRESETS, rangeParams, rangeSentence, resolveRange } from "@/lib/range";
 import { getCachedViewerAvatars } from "@/lib/twitch-api";
@@ -63,9 +65,10 @@ export default async function ViewersPage({
   const canViewNotes = hasPermission(session.user.permissions, PERMISSIONS.VIEWERS_NOTES_VIEW);
   const userIds = items.map((viewer) => viewer.userId);
 
-  const [noteCounts, avatars] = await Promise.all([
+  const [noteCounts, avatars, flagMap] = await Promise.all([
     canViewNotes ? countNotesForViewers(userIds) : Promise.resolve(new Map<string, number>()),
     getCachedViewerAvatars(userIds),
+    getViewerFlagMap(userIds),
   ]);
 
   // Ohne vollständige Vorperiode wäre ein Prozentwert irreführend –
@@ -198,6 +201,7 @@ export default async function ViewersPage({
                                   {notes}
                                 </Badge>
                               )}
+                              <ViewerFlagBadges flags={flagMap.get(viewer.userId) ?? []} />
                             </div>
                             {viewer.displayName && viewer.displayName !== viewer.userName && (
                               <span className="block truncate text-xs text-[var(--color-muted-foreground)]">

@@ -15,6 +15,7 @@ import { ChatRoleBadges, EventBadge, ModerationBadge, SubTierBadge } from "@/com
 import { TwitchProfileLink } from "@/components/twitch-profile-link";
 import { ViewerAvatar } from "@/components/viewer-avatar";
 import { ViewerNotesPanel } from "@/components/viewer-notes-panel";
+import { ViewerFlagsControl } from "@/components/viewer-flags-control";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardField, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/queries/viewer-profile";
 import { getMessageContext } from "@/lib/queries/twitch";
 import { getViewerEmoteSummary } from "@/lib/queries/emotes";
+import { getViewerFlags } from "@/lib/queries/viewer-flags";
 import { eventDetailText, formatDuration } from "@/lib/twitch";
 import { emoteImageUrl } from "@/lib/twitch-tags";
 import { getCachedBadgeSets, getViewerAvatar } from "@/lib/twitch-api";
@@ -77,6 +79,7 @@ export default async function ViewerProfilePage({
   const permissions = session.user.permissions;
   const canViewNotes = hasPermission(permissions, PERMISSIONS.VIEWERS_NOTES_VIEW);
   const canWriteNotes = hasPermission(permissions, PERMISSIONS.VIEWERS_NOTES_WRITE);
+  const canManageFlags = hasPermission(permissions, PERMISSIONS.VIEWERS_FLAGS_MANAGE);
   const canDeleteForeignNotes = hasPermission(permissions, PERMISSIONS.VIEWERS_NOTES_DELETE);
   const canSeeMessages = hasPermission(permissions, PERMISSIONS.MESSAGES_VIEW);
   const canSeeEvents = hasPermission(permissions, PERMISSIONS.EVENTS_VIEW);
@@ -118,9 +121,10 @@ export default async function ViewerProfilePage({
 
   const hasMessageFilters = Boolean(channelFilter.value || filterContent || filterFrom || filterTo || filterBits);
 
-  const [profile, avatar] = await Promise.all([
+  const [profile, avatar, flags] = await Promise.all([
     getViewerProfile(userId, { includeNotes: canViewNotes, skipDetailLists: true }),
     getViewerAvatar(userId),
+    getViewerFlags(userId),
   ]);
 
   if (!profile) notFound();
@@ -205,6 +209,17 @@ export default async function ViewerProfilePage({
               {profile.banCount > 0 && <Badge variant="destructive">{profile.banCount}× gebannt</Badge>}
               {criticalNotes > 0 && <Badge variant="destructive">{criticalNotes} kritische Notiz(en)</Badge>}
             </div>
+
+            <ViewerFlagsControl
+              viewerUserId={profile.userId}
+              flags={flags.map((entry) => ({
+                id: entry.id,
+                flag: entry.flag,
+                note: entry.note,
+                createdByName: entry.createdByName,
+              }))}
+              canManage={canManageFlags}
+            />
 
             <p className="font-mono text-xs text-[var(--color-subtle)]">
               {profile.displayName && profile.displayName !== profile.userName ? `@${profile.userName} · ` : ""}
