@@ -21,6 +21,12 @@ jobs:
         ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
         APP_URL=http://localhost:3000
 
+  deploy:
+    needs: [ci]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: Timonso-1/workflows/.github/workflows/coolify-deploy.yml@main
+    secrets: inherit
+
   automerge:
     needs: [ci]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
