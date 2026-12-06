@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const SESSION_COOKIE_NAME = "tp_session";
 
 /** Pfade, die ohne Session erreichbar sind. */
-const PUBLIC_PATHS = ["/login", "/forbidden"];
+const PUBLIC_PATHS = ["/login", "/forbidden", "/api/health"];
 
 /**
  * Leichtgewichtiger Vorfilter: prüft nur, ob überhaupt ein Session-Cookie
