@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,15 @@ import { IDLE_STATE } from "@/lib/actions/types";
 
 export function ProfilePasswordForm() {
   const [state, formAction] = useActionState(changeOwnPassword, IDLE_STATE);
+
+  // Nur zum Abhaken der Anforderungen – gesendet wird weiterhin der Feldwert.
+  const [newPassword, setNewPassword] = useState("");
+
+  // Kontrollierte Felder ueberleben das Absenden. Ohne Zuruecksetzen bliebe das
+  // neue Passwort nach dem Erfolg im Klartextzustand des Formulars stehen.
+  useEffect(() => {
+    if (state.status === "success") setNewPassword("");
+  }, [state]);
 
   return (
     <Card>
@@ -38,7 +47,15 @@ export function ProfilePasswordForm() {
 
             <div className="space-y-1.5">
               <Label htmlFor="profile-new">Neues Passwort</Label>
-              <Input id="profile-new" name="newPassword" type="password" autoComplete="new-password" required />
+              <Input
+                id="profile-new"
+                name="newPassword"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+              />
               {state.fieldErrors?.newPassword?.map((error) => (
                 <p key={error} className="text-xs text-[var(--color-destructive)]">
                   {error}
@@ -57,7 +74,7 @@ export function ProfilePasswordForm() {
             </div>
           </div>
 
-          <PasswordRequirements />
+          <PasswordRequirements value={newPassword} />
 
           <SubmitButton pendingLabel="Speichern…">Passwort ändern</SubmitButton>
         </form>
