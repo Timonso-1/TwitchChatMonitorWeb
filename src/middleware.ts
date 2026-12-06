@@ -30,6 +30,6 @@ export const config = {
      * - Next.js-interne Pfade (_next/*)
      * - statische Dateien (favicon, Bilder, Fonts)
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
   ],
 };

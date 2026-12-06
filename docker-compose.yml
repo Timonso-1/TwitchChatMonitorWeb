@@ -43,6 +43,10 @@ services:
       ENFORCE_2FA: "false"
       ENFORCE_TWITCH_LINK: "false"
       SHOW_PUBLIC_STATUS: "true"
+      # Web Push nur, wenn beim Start gesetzt (npm run genkeys erzeugt die Werte).
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
 volumes:
   db-data:

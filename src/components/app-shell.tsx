@@ -14,6 +14,8 @@ import {
   Flame,
   Gift,
   GitCompareArrows,
+  Star,
+  Inbox,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -49,6 +51,9 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { Breadcrumbs, type Crumb } from "@/components/breadcrumbs";
 import { CommandPalette, type CommandEntry } from "@/components/command-palette";
 import { NavCount } from "@/components/nav-count";
+import { SavedViewsStar } from "@/components/saved-views-star";
+import { removeSavedViewAction } from "@/lib/actions/saved-views";
+import type { SavedViewItem } from "@/lib/queries/saved-views";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { NAVIGATION, type NavCountPromises, type NavItem } from "@/lib/navigation";
 import { hasPermission } from "@/lib/auth/permissions";
@@ -78,6 +83,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   AlertOctagon,
   Bot,
   BellRing,
+  Inbox,
 };
 
 export interface AppShellUser {
@@ -98,6 +104,8 @@ interface AppShellProps {
   theme: ThemePreference;
   /** Je Zähler ein eigenes Promise, damit jedes Badge einzeln nachrücken kann. */
   navCounts: NavCountPromises;
+  /** Vom Account gemerkte Ansichten (Favoriten samt Filtern). */
+  savedViews: SavedViewItem[];
   logoutAction: () => Promise<void>;
   children: React.ReactNode;
 }
@@ -133,7 +141,7 @@ function buildCrumbs(pathname: string, sections: typeof NAVIGATION): Crumb[] {
 
 const COLLAPSED_STORAGE_KEY = "tp_sidebar_collapsed";
 
-export function AppShell({ user, theme, navCounts, logoutAction, children }: AppShellProps) {
+export function AppShell({ user, theme, navCounts, savedViews, logoutAction, children }: AppShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [sidebarVisible, setSidebarVisible] = React.useState(true);
@@ -274,6 +282,39 @@ export function AppShell({ user, theme, navCounts, logoutAction, children }: App
           </div>
         );
       })}
+
+      {savedViews.length > 0 && (
+        <div>
+          <p className="px-2.5 py-1.5 text-sm font-medium text-[var(--color-muted-foreground)]">Meine Ansichten</p>
+          <div className="space-y-0.5 pt-0.5">
+            {savedViews.map((view) => (
+              <div
+                key={view.id}
+                className="group flex items-center rounded-md transition-colors hover:bg-[var(--color-accent)]"
+              >
+                <Link
+                  href={view.href}
+                  className="flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2 text-[0.95rem] font-semibold"
+                >
+                  <Star className="size-4 shrink-0 opacity-70" />
+                  <span className="truncate">{view.name}</span>
+                </Link>
+                <form action={removeSavedViewAction}>
+                  <input type="hidden" name="id" value={view.id} />
+                  <button
+                    type="submit"
+                    title="Ansicht entfernen"
+                    className="mr-1 flex size-7 items-center justify-center rounded text-[var(--color-subtle)] opacity-0 transition-opacity hover:text-[var(--color-foreground)] focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <X className="size-3.5" />
+                    <span className="sr-only">Ansicht „{view.name}“ entfernen</span>
+                  </button>
+                </form>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </nav>
   );
 
@@ -493,6 +534,11 @@ export function AppShell({ user, theme, navCounts, logoutAction, children }: App
 
             {/* Auf Seiten mit eigener Aktualisierung (Live-Chat) überflüssig. */}
             {!pathname.startsWith("/live") && <AutoRefresh />}
+
+            <SavedViewsStar
+              suggestedName={crumbs.at(-1)?.label ?? "Ansicht"}
+              savedHrefs={savedViews.map((view) => view.href)}
+            />
 
             <CommandPalette
               entries={commandEntries}

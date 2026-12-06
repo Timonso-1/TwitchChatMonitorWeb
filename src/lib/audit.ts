@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = {
   VIEWER_NOTE_UPDATED: "viewer_note.updated",
   VIEWER_NOTE_DELETED: "viewer_note.deleted",
 
+  WATCH_HIT_TRIAGED: "watch_hit.triaged",
   VIEWER_FLAG_SET: "viewer_flag.set",
   VIEWER_FLAG_REMOVED: "viewer_flag.removed",
 
@@ -97,6 +98,7 @@ const ACTION_LABELS: Record<string, string> = {
   [AUDIT_ACTIONS.VIEWER_NOTE_CREATED]: "Notiz angelegt",
   [AUDIT_ACTIONS.VIEWER_NOTE_UPDATED]: "Notiz bearbeitet",
   [AUDIT_ACTIONS.VIEWER_NOTE_DELETED]: "Notiz gelöscht",
+  [AUDIT_ACTIONS.WATCH_HIT_TRIAGED]: "Treffer bearbeitet",
   [AUDIT_ACTIONS.VIEWER_FLAG_SET]: "Markierung gesetzt",
   [AUDIT_ACTIONS.VIEWER_FLAG_REMOVED]: "Markierung entfernt",
   [AUDIT_ACTIONS.ALERT_TARGET_CREATED]: "Alarmziel angelegt",

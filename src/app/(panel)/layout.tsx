@@ -4,6 +4,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { logoutAction } from "@/lib/actions/auth";
 import { requireSession } from "@/lib/auth/guard";
 import { getNavCounts } from "@/lib/queries/nav-counts";
+import { listSavedViews } from "@/lib/queries/saved-views";
 import { THEME_COOKIE_NAME, isThemePreference } from "@/lib/theme";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
@@ -17,11 +18,13 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   // einer eigenen Suspense-Grenze auf. Kein Seitenaufruf blockiert dadurch auf
   // einem Zähler, und ein langsamer hält die übrigen nicht auf.
   const navCounts = getNavCounts(session.user.permissions);
+  const savedViews = await listSavedViews(session.user.uuid);
 
   return (
     <ToastProvider>
       <AppShell
         navCounts={navCounts}
+        savedViews={savedViews}
         user={{
           uuid: session.user.uuid,
           username: session.user.username,

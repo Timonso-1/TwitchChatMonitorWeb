@@ -14,6 +14,8 @@ import { pool } from "../src/lib/db";
 
 const SAFE_HOSTS = new Set(["127.0.0.1", "localhost", "db"]);
 const DAYS = 45;
+/** Vervielfacht das Chat-Aufkommen, um Auswertungen mit grossen Tabellen zu pruefen (DEMO_SCALE=80 ergibt rund 600.000 Nachrichten). */
+const SCALE = Math.max(1, Number(process.env.DEMO_SCALE ?? 1));
 
 /** Deterministischer Zufall, damit zwei Laeufe dieselben Daten ergeben. */
 let state = 20260806;
@@ -83,7 +85,7 @@ async function main(): Promise<void> {
       // Abends mehr Betrieb, am Wochenende etwas mehr.
       const dayStart = start + d * 86_400_000;
       const weekend = [0, 6].includes(new Date(dayStart).getUTCDay());
-      const count = Math.floor((30 + rand() * 40) * (weekend ? 1.5 : 1));
+      const count = Math.floor((30 + rand() * 40) * (weekend ? 1.5 : 1) * SCALE);
 
       for (let m = 0; m < count; m++) {
         const hour = Math.min(23, Math.floor(14 + rand() * rand() * 12));

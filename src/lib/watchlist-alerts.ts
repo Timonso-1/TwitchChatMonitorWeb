@@ -7,6 +7,8 @@ import { getCachedViewerAvatars } from "@/lib/twitch-api";
 import { buildWatchlistAlertPayload, type WatchlistAlertHit } from "@/lib/discord";
 import { buildGenericAlertPayload, highestSeverity, shouldDeliver, type AlertTargetRule } from "@/lib/alert-targets";
 import { findMatches, severityStyle } from "@/lib/watchlist";
+import { PUSH_MIN_SEVERITY } from "@/lib/push";
+import { getVapidConfig, pushWatchlistHit } from "@/lib/push-server";
 
 /**
  * Hintergrund-Polling für Wortfilter-Alerts.
@@ -186,11 +188,13 @@ async function checkForHits(): Promise<void> {
   if (!state) return;
 
   const targets = await resolveAlertTargets();
+  // Browser-Benachrichtigungen brauchen kein Alarmziel; sie sind ein eigener Weg.
+  const pushEnabled = getVapidConfig() !== null;
 
   // Ohne Ziel oder ohne Begriff gibt es nichts zu melden. Der Cursor rückt
   // trotzdem vor, damit ein später angelegtes Ziel nicht die gesamte
   // Zwischenzeit auf einen Schlag nachmeldet.
-  if (targets.length === 0) {
+  if (targets.length === 0 && !pushEnabled) {
     state.lastMessageId = await getLatestMessageId();
     return;
   }
@@ -265,6 +269,15 @@ async function checkForHits(): Promise<void> {
 
         const result = await sendToTarget(target, hit);
         await recordDelivery(target, hit, result);
+      }
+
+      if (pushEnabled && hit.severity === PUSH_MIN_SEVERITY) {
+        await pushWatchlistHit({
+          channelName: hit.channelName,
+          userName: hit.userName,
+          displayName: hit.displayName,
+          terms: hit.terms,
+        });
       }
     }
   }

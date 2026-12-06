@@ -266,7 +266,7 @@ src/
 | `npm run typecheck`  | TypeScript ohne Emit prüfen                     |
 | `npm run genkeys`    | `ENCRYPTION_KEY` erzeugen                       |
 | `npm run seed`       | Rollen und ersten Superadmin anlegen            |
-| `npm run seed:demo`  | Erfundene Demo-Daten in die LOKALE Docker-DB    |
+| `npm run seed:demo`  | Erfundene Demo-Daten in die LOKALE Docker-DB (`DEMO_SCALE=60` ergibt rund 460.000 Nachrichten fuer Lasttests) |
 | `npm run migrate`    | Offene SQL-Migrationen einspielen (`-- --status`, `-- --baseline`) |
 | `npm run db:push`    | Schema mit der Datenbank abgleichen             |
 | `npm run db:studio`  | Drizzle Studio öffnen                           |

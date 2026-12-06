@@ -62,6 +62,12 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.DASHBOARD_VIEW,
         exact: true,
       },
+      {
+        href: "/inbox",
+        label: "Posteingang",
+        icon: "Inbox",
+        permission: PERMISSIONS.MODERATION_VIEW,
+      },
     ],
   },
   {

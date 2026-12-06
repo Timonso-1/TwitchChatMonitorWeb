@@ -8,12 +8,15 @@ import { ClampedContent } from "@/components/clamped-content";
 import { HighlightedMessage } from "@/components/highlighted-message";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { PanelSurface } from "@/components/panel-surface";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { setWatchHitStatusAction } from "@/lib/actions/alert-triage";
+import { TRIAGE_STATUSES, normalizeTriageStatus } from "@/lib/alert-triage";
 import { requirePermission } from "@/lib/auth/guard";
-import { PERMISSIONS } from "@/lib/auth/permissions";
+import { PERMISSIONS, hasPermission } from "@/lib/auth/permissions";
 import { resolveChannelFilter } from "@/lib/channel-filter";
 import { listChannelFilterOptions } from "@/lib/queries/channels";
 import { findWatchHits, listWatchTerms } from "@/lib/queries/watchlist";
@@ -31,13 +34,17 @@ export default async function WatchHitsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePermission(PERMISSIONS.WATCHLIST_VIEW);
+  const session = await requirePermission(PERMISSIONS.WATCHLIST_VIEW);
+  const canManage = hasPermission(session.user.permissions, PERMISSIONS.WATCHLIST_MANAGE);
   const params = await searchParams;
 
   const termParam = parseSearchParam(params.term);
   const termId = termParam ? Number(termParam) : undefined;
   const channelParam = parseSearchParam(params.channel);
   const severity = parseSearchParam(params.severity);
+  // Ohne Angabe nur offene Treffer; "all" zeigt alles.
+  const statusParam = parseSearchParam(params.status) ?? "open";
+  const status = statusParam === "all" ? undefined : normalizeTriageStatus(statusParam);
   const range = resolveRange(params, { presets: HITS_PRESETS, fallbackDays: 30 });
   const page = parsePositiveInt(params.page, 1);
 
@@ -53,6 +60,7 @@ export default async function WatchHitsPage({
     termId: Number.isFinite(termId) ? termId : undefined,
     channelUuids: channelFilter.uuids,
     severity,
+    status,
     // days = 0 heisst "gesamter Zeitraum" – dann ohne Zeitfilter suchen.
     range: range.days === 0 ? undefined : range,
     page,
@@ -63,6 +71,7 @@ export default async function WatchHitsPage({
     term: termParam,
     channel: channelFilter.value,
     severity,
+    status: statusParam === "open" ? undefined : statusParam,
   };
 
   const hasActiveFilters = Object.values(activeFilters).some(Boolean);
@@ -126,6 +135,17 @@ export default async function WatchHitsPage({
               </Select>
             </FilterField>
 
+            <FilterField label="Status" className="w-full space-y-1.5 sm:w-40">
+              <Select name="status" defaultValue={statusParam}>
+                {TRIAGE_STATUSES.map((entry) => (
+                  <option key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </option>
+                ))}
+                <option value="all">Alle</option>
+              </Select>
+            </FilterField>
+
             {/* Zeitraum liegt in der Kopfzeile – hier nur weitertragen. */}
             {Object.entries(rangeParams(range)).map(([key, value]) => (
               <input key={key} type="hidden" name={key} value={value} />
@@ -148,12 +168,13 @@ export default async function WatchHitsPage({
                     <TableHead className="w-40">Nutzer</TableHead>
                     <TableHead>Nachricht</TableHead>
                     <TableHead className="w-32">Begriffe</TableHead>
+                    <TableHead className="w-44">Status</TableHead>
                   </TableRow>
                 </TableHeader>
 
                 <TableBody>
                   {hits.length === 0 ? (
-                    <TableEmpty colSpan={5} title="Keine Treffer im gewählten Zeitraum" />
+                    <TableEmpty colSpan={6} title="Keine Treffer für diese Auswahl" />
                   ) : (
                     hits.map((hit) => {
                       // Mehrfache Treffer desselben Begriffs nur einmal auflisten.
@@ -190,6 +211,34 @@ export default async function WatchHitsPage({
                                   {match.term}
                                 </Badge>
                               ))}
+                            </div>
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <Badge variant={hit.status === "open" ? "warning" : "secondary"}>
+                                {TRIAGE_STATUSES.find((entry) => entry.value === hit.status)?.label}
+                              </Badge>
+                              {hit.handledByName && <span className="text-meta">{hit.handledByName}</span>}
+                              {canManage && (
+                                <form action={setWatchHitStatusAction} className="flex gap-1">
+                                  <input type="hidden" name="messageId" value={hit.id} />
+                                  {hit.status === "open" ? (
+                                    <>
+                                      <Button size="sm" variant="outline" name="status" value="handled">
+                                        Bearbeitet
+                                      </Button>
+                                      <Button size="sm" variant="ghost" name="status" value="ignored">
+                                        Ignorieren
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <Button size="sm" variant="ghost" name="status" value="open">
+                                      Wieder öffnen
+                                    </Button>
+                                  )}
+                                </form>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>

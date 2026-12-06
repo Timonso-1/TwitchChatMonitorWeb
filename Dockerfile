@@ -23,6 +23,11 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/.next ./.next
+COPY --from=build --chown=node:node /app/public ./public
+# Migrationen im Container: `npm run migrate` (siehe CLAUDE.md). Der Runner ist
+# reines JavaScript und braucht nur mysql2, das im Image ohnehin vorhanden ist.
+COPY --from=build --chown=node:node /app/sql ./sql
+COPY --from=build --chown=node:node /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=build --chown=node:node /app/next.config.mjs ./
 USER node
 EXPOSE 3000

@@ -10,7 +10,15 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { checkPasswordStrength, generatePassword, hashPassword } from "@/lib/auth/password";
 import { destroyAllSessionsForUser, type ActiveSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { adminRecoveryCodes, adminRoles, adminSessions, adminUserRoles, adminUsers } from "@/lib/db/schema";
+import {
+  adminRecoveryCodes,
+  adminRoles,
+  adminSavedViews,
+  adminSessions,
+  adminTrustedDevices,
+  adminUserRoles,
+  adminUsers,
+} from "@/lib/db/schema";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
 
 /** Kapselt den Berechtigungscheck und liefert eine Fehler-ActionState statt zu werfen. */
@@ -517,6 +525,9 @@ export async function deleteAccountAction(_prev: ActionState, formData: FormData
     });
   }
 
+  // Tabellen ohne Fremdschluessel raeumt die Anwendung selbst auf.
+  await db.delete(adminSavedViews).where(eq(adminSavedViews.userUuid, uuid));
+  await db.delete(adminTrustedDevices).where(eq(adminTrustedDevices.userUuid, uuid));
   await db.delete(adminUsers).where(eq(adminUsers.uuid, uuid));
 
   await writeAudit({
