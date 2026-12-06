@@ -209,6 +209,7 @@ export interface AccountDetail extends AccountListItem {
   lastLoginIp: string | null;
   passwordChangedAt: Date | null;
   totpConfirmedAt: Date | null;
+  totpTrustDays: number;
   twitchLinkedAt: Date | null;
   updatedAt: Date;
   sessions: AccountSession[];
@@ -261,6 +262,7 @@ export async function getAccountDetail(uuid: string): Promise<AccountDetail | nu
     lastLoginIp: user.lastLoginIp,
     passwordChangedAt: user.passwordChangedAt,
     totpConfirmedAt: user.totpConfirmedAt,
+    totpTrustDays: user.totpTrustDays,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     roles,

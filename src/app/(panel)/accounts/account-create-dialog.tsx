@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
@@ -32,10 +32,21 @@ interface RoleOption {
 
 export function AccountCreateDialog({ roles }: { roles: RoleOption[] }) {
   const [open, setOpen] = useState(false);
+
+  // Nur zum Abhaken der Anforderungen. Das Feld darf leer bleiben – dann
+  // erzeugt der Server ein Passwort und es ist nichts abzuhaken.
+  const [password, setPassword] = useState("");
   const [state, formAction] = useActionState(createAccountAction, IDLE_STATE);
   const router = useRouter();
 
   const initialPassword = state.data?.initialPassword as string | undefined;
+
+  // Das kontrollierte Feld haengt an dieser Komponente, die beim Schliessen
+  // montiert bleibt. Ohne Zuruecksetzen stuende beim naechsten Oeffnen noch
+  // das zuvor getippte Passwort im Formular.
+  useEffect(() => {
+    if (!open) setPassword("");
+  }, [open]);
 
   function handleClose() {
     setOpen(false);
@@ -128,13 +139,15 @@ export function AccountCreateDialog({ roles }: { roles: RoleOption[] }) {
                   autoComplete="off"
                   placeholder="Leer lassen für automatische Erzeugung"
                   maxLength={128}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
                 />
                 {state.fieldErrors?.password?.map((error) => (
                   <p key={error} className="text-xs text-[var(--color-destructive)]">
                     {error}
                   </p>
                 ))}
-                <PasswordRequirements />
+                <PasswordRequirements value={password} />
               </div>
 
               <div className="space-y-2">

@@ -22,13 +22,13 @@
 -- Vorher pruefen, welche Constraints wirklich existieren:
 --   SELECT CONSTRAINT_NAME, TABLE_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS
 --    WHERE CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'channels';
--- MySQL bricht mit Fehler ab, wenn ein Constraint-Name nicht existiert.
+-- `IF EXISTS` (MariaDB) macht die Migration auch dort lauffaehig, wo die Constraints fehlen.
 -- =====================================================================
 
 SET NAMES utf8mb4;
 
-ALTER TABLE `events` DROP FOREIGN KEY `fk_events_channel_uuid__uuid`;
+ALTER TABLE `events` DROP FOREIGN KEY IF EXISTS `fk_events_channel_uuid__uuid`;
 
-ALTER TABLE `messages` DROP FOREIGN KEY `fk_messages_channel_uuid__uuid`;
+ALTER TABLE `messages` DROP FOREIGN KEY IF EXISTS `fk_messages_channel_uuid__uuid`;
 
-ALTER TABLE `moderation_actions` DROP FOREIGN KEY `fk_moderation_actions_channel_uuid__uuid`;
+ALTER TABLE `moderation_actions` DROP FOREIGN KEY IF EXISTS `fk_moderation_actions_channel_uuid__uuid`;

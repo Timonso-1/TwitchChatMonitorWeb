@@ -1,0 +1,48 @@
+# Lokaler Stack zum Ausprobieren: eigene MariaDB + Panel aus dem Dockerfile.
+# Komplett getrennt von der .env (die auf die echte Bot-Datenbank zeigen kann).
+#
+#   docker compose up -d --build
+#   npm run seed   (mit den Werten aus dem Kommentar unten, siehe README)
+#
+# Die SQL-Dateien aus ./sql werden beim ERSTEN Start der Datenbank in
+# alphabetischer Reihenfolge eingespielt. Spaeter neu
+# hinzugekommene Dateien: npm run migrate (Zugangsdaten siehe README). Zuruecksetzen: docker compose down -v
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: local-root
+      MARIADB_DATABASE: twitch_panel
+    ports:
+      - "13307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: local-root
+      DB_NAME: twitch_panel
+      # Nur fuer lokal: fester Schluessel, damit 2FA-Secrets Neustarts ueberleben.
+      ENCRYPTION_KEY: bG9jYWwtZGV2LWtleS0wMTIzNDU2Nzg5YWJjZGVmISE=
+      APP_URL: http://localhost:3000
+      ENFORCE_2FA: "false"
+      ENFORCE_TWITCH_LINK: "false"
+      SHOW_PUBLIC_STATUS: "true"
+
+volumes:
+  db-data:

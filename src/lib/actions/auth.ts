@@ -1,13 +1,13 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, gte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { AUDIT_ACTIONS, writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { adminSessions, adminUsers } from "@/lib/db/schema";
+import { adminAuditLog, adminSessions, adminUsers } from "@/lib/db/schema";
 import { decrypt, randomToken, sha256 } from "@/lib/auth/crypto";
 import { checkPasswordStrength, hashPassword, verifyPassword } from "@/lib/auth/password";
 import {
@@ -22,15 +22,47 @@ import {
   createSession,
   destroyAllSessionsForUser,
   destroyCurrentSession,
+  getRequestContext,
   getSession,
   isTwoFactorEnforced,
   markSessionTwoFactorVerified,
   pruneExpiredSessions,
 } from "@/lib/auth/session";
+import { effectiveTrustDays, parseTrustDays } from "@/lib/auth/trust-policy";
+import {
+  clearTrustedDeviceCookie,
+  isDeviceTrusted,
+  rememberDevice,
+  revokeTrustedDevice,
+  revokeTrustedDevices,
+} from "@/lib/auth/trusted-devices";
 import { errorState, fromZodError, successState, type ActionState } from "./types";
 
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS ?? 5);
 const LOCKOUT_MINUTES = Number(process.env.LOCKOUT_MINUTES ?? 15);
+
+/**
+ * Zaehlt die fehlgeschlagenen 2FA-Versuche eines Accounts im Sperrfenster.
+ *
+ * Der Zaehler am Account reicht dafuer nicht: Er wird bei jeder richtigen
+ * Passworteingabe zurueckgesetzt, wer das Passwort kennt, bekaeme also mit
+ * jeder neuen Anmeldung frische Versuche. Das Audit-Protokoll haelt jeden
+ * Fehlversuch fest und ist davon unabhaengig.
+ */
+async function recentTwoFactorFailures(userUuid: string): Promise<number> {
+  const since = new Date(Date.now() - LOCKOUT_MINUTES * 60_000);
+  const [row] = await db
+    .select({ failures: count() })
+    .from(adminAuditLog)
+    .where(
+      and(
+        eq(adminAuditLog.actorUuid, userUuid),
+        eq(adminAuditLog.action, AUDIT_ACTIONS.TWO_FACTOR_FAILED),
+        gte(adminAuditLog.createdAt, since),
+      ),
+    );
+  return Number(row?.failures ?? 0);
+}
 
 /**
  * Damit ein nicht existierender Account dieselbe Laufzeit erzeugt wie ein
@@ -143,10 +175,16 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 
   await pruneExpiredSessions();
 
-  // Session anlegen: 2FA-Flag nur dann direkt true, wenn kein TOTP hinterlegt ist.
-  await createSession(user.uuid, !user.totpEnabled);
+  // Vertrautes Geraet: Der zweite Faktor entfaellt fuer die gewaehlte Dauer.
+  const trusted = user.totpEnabled && (await isDeviceTrusted(user.uuid, user.totpTrustDays));
 
-  if (user.totpEnabled) {
+  // Session anlegen: 2FA-Flag direkt true, wenn kein TOTP hinterlegt ist oder
+  // das Geraet als vertraut gilt.
+  await createSession(user.uuid, !user.totpEnabled || trusted);
+
+  if (user.totpEnabled && !trusted) {
+    // Ein abgelaufenes oder fremdes Cookie hat hier nichts mehr verloren.
+    await clearTrustedDeviceCookie();
     redirect("/login/2fa");
   }
 
@@ -159,7 +197,9 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
     action: AUDIT_ACTIONS.LOGIN_SUCCESS,
     actorUuid: user.uuid,
     actorName: user.username,
-    metadata: { twoFactor: false },
+    // Ein uebersprungener Schritt bekommt kein eigenes Ereignis - sonst
+    // stuende dieselbe Anmeldung zweimal im Protokoll.
+    metadata: trusted ? { twoFactor: true, trustedDevice: true } : { twoFactor: false },
   });
 
   if (user.mustChangePassword) {
@@ -176,6 +216,8 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 const twoFactorSchema = z.object({
   code: z.string().trim().min(1, "Code erforderlich.").max(32),
   mode: z.enum(["totp", "recovery"]).default("totp"),
+  // Das Formular schickt "1" oder "0" aus einem versteckten Feld.
+  trustDevice: z.enum(["0", "1"]).default("0"),
 });
 
 /** Schritt 2: TOTP-Code oder Recovery-Code. */
@@ -190,6 +232,7 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
   const parsed = twoFactorSchema.safeParse({
     code: formData.get("code"),
     mode: formData.get("mode") ?? "totp",
+    trustDevice: formData.get("trustDevice") ?? "0",
   });
 
   if (!parsed.success) return fromZodError(parsed.error);
@@ -200,6 +243,7 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
       username: adminUsers.username,
       totpSecret: adminUsers.totpSecret,
       totpEnabled: adminUsers.totpEnabled,
+      totpTrustDays: adminUsers.totpTrustDays,
       mustChangePassword: adminUsers.mustChangePassword,
     })
     .from(adminUsers)
@@ -212,6 +256,15 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
   }
 
   const { code, mode } = parsed.data;
+
+  // Sechs Ziffern lassen sich sonst beliebig oft durchprobieren. Nach zu vielen
+  // Fehlversuchen wird die halb angemeldete Sitzung beendet; ein neuer Versuch
+  // ist erst nach dem Sperrfenster moeglich.
+  if ((await recentTwoFactorFailures(user.uuid)) >= MAX_LOGIN_ATTEMPTS) {
+    await destroyCurrentSession();
+    redirect("/login?locked=2fa");
+  }
+
   let valid = false;
   let usedRecovery = false;
 
@@ -246,6 +299,22 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
     actorUuid: user.uuid,
     actorName: user.username,
   });
+
+  // Der Recovery-Code gilt als vollwertiger zweiter Faktor und darf das
+  // Geraet ebenfalls merken.
+  const trustDays = effectiveTrustDays(user.totpTrustDays);
+
+  if (parsed.data.trustDevice === "1" && trustDays > 0) {
+    await rememberDevice(user.uuid, trustDays, await getRequestContext());
+
+    await writeAudit({
+      action: AUDIT_ACTIONS.TRUSTED_DEVICE_ADDED,
+      actorUuid: user.uuid,
+      actorName: user.username,
+      metadata: { days: trustDays },
+    });
+  }
+
   await writeAudit({
     action: AUDIT_ACTIONS.LOGIN_SUCCESS,
     actorUuid: user.uuid,
@@ -293,15 +362,22 @@ export async function confirmTwoFactorSetup(_prev: ActionState, formData: FormDa
 
   const now = new Date();
 
+  // Der Wert kommt aus einer Radiogruppe; alles Unerwartete ergibt 0.
+  const trustDays = effectiveTrustDays(parseTrustDays(formData.get("trustDays")));
+
   await db
     .update(adminUsers)
     .set({
       totpSecret: encryptTotpSecret(secret),
       totpEnabled: true,
       totpConfirmedAt: now,
+      totpTrustDays: trustDays,
       updatedAt: now,
     })
     .where(eq(adminUsers.uuid, session.userUuid));
+
+  // Frisch eingerichtete 2FA setzt alte Geraetevertrauen zurueck.
+  await revokeTrustedDevices(session.userUuid);
 
   const recoveryCodes = await regenerateRecoveryCodes(session.userUuid);
   await markSessionTwoFactorVerified(session.id);
@@ -310,6 +386,7 @@ export async function confirmTwoFactorSetup(_prev: ActionState, formData: FormDa
     action: AUDIT_ACTIONS.TWO_FACTOR_ENABLED,
     actorUuid: session.userUuid,
     actorName: session.user.username,
+    metadata: { trustDays },
   });
 
   return successState("Zwei-Faktor-Authentifizierung ist aktiv.", { recoveryCodes });
@@ -457,8 +534,16 @@ export async function disableOwnTwoFactor(_prev: ActionState, formData: FormData
 
   await db
     .update(adminUsers)
-    .set({ totpSecret: null, totpEnabled: false, totpConfirmedAt: null, updatedAt: now })
+    .set({
+      totpSecret: null,
+      totpEnabled: false,
+      totpConfirmedAt: null,
+      totpTrustDays: 0,
+      updatedAt: now,
+    })
     .where(eq(adminUsers.uuid, session.userUuid));
+
+  await revokeTrustedDevices(session.userUuid);
 
   await writeAudit({
     action: AUDIT_ACTIONS.TWO_FACTOR_DISABLED,
@@ -482,6 +567,91 @@ export async function revokeOwnSession(formData: FormData): Promise<void> {
   await db
     .delete(adminSessions)
     .where(and(eq(adminSessions.id, sessionId), eq(adminSessions.userUuid, session.userUuid)));
+
+  revalidatePath("/profile");
+}
+
+/** Stellt ein, wie oft nach dem zweiten Faktor gefragt wird. */
+export async function updateTrustPolicyAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  const [user] = await db
+    .select({ totpEnabled: adminUsers.totpEnabled, totpTrustDays: adminUsers.totpTrustDays })
+    .from(adminUsers)
+    .where(eq(adminUsers.uuid, session.userUuid))
+    .limit(1);
+
+  if (!user?.totpEnabled) {
+    return errorState("Zwei-Faktor-Authentifizierung ist für diesen Account nicht aktiv.");
+  }
+
+  const trustDays = effectiveTrustDays(parseTrustDays(formData.get("trustDays")));
+
+  if (trustDays === user.totpTrustDays) {
+    return successState("Einstellung unverändert.");
+  }
+
+  await db
+    .update(adminUsers)
+    .set({ totpTrustDays: trustDays, updatedAt: new Date() })
+    .where(eq(adminUsers.uuid, session.userUuid));
+
+  // "Bei jeder Anmeldung" muss sofort gelten, sonst waere die Einstellung
+  // eine Luege: vorhandene Geraete verlieren ihr Vertrauen.
+  if (trustDays === 0) {
+    await revokeTrustedDevices(session.userUuid);
+  }
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUST_POLICY_CHANGED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { from: user.totpTrustDays, to: trustDays },
+  });
+
+  revalidatePath("/profile");
+
+  return successState(
+    trustDays === 0
+      ? "Ab sofort wird bei jeder Anmeldung nach 2FA gefragt."
+      : `Vertraute Geräte fragen für ${trustDays} Tage nicht mehr nach 2FA.`,
+  );
+}
+
+/** Entzieht einem einzelnen Geraet das Vertrauen. */
+export async function revokeTrustedDeviceAction(formData: FormData): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  const id = Number(formData.get("deviceId"));
+  if (!Number.isInteger(id) || id <= 0) return;
+
+  await revokeTrustedDevice(session.userUuid, id);
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUSTED_DEVICE_REVOKED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { count: 1 },
+  });
+
+  revalidatePath("/profile");
+}
+
+/** Entzieht allen Geraeten das Vertrauen, auch dem aktuellen. */
+export async function revokeAllTrustedDevicesAction(): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+
+  await revokeTrustedDevices(session.userUuid);
+
+  await writeAudit({
+    action: AUDIT_ACTIONS.TRUSTED_DEVICE_REVOKED,
+    actorUuid: session.userUuid,
+    actorName: session.user.username,
+    metadata: { all: true },
+  });
 
   revalidatePath("/profile");
 }

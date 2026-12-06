@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, KeyRound, Palette, ShieldCheck, ShieldOff 
 import { RoleChip } from "@/components/role-chip";
 import { SessionDevice } from "@/components/session-device";
 import { ThemeSwitch } from "@/components/theme-switch";
+import { TrustedDevicesCard } from "@/components/trusted-devices-card";
 import { TwitchProfileLink } from "@/components/twitch-profile-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,8 @@ import { revokeOwnSession } from "@/lib/actions/auth";
 import { requireSession } from "@/lib/auth/guard";
 import { PERMISSION_GROUPS, WILDCARD_PERMISSION } from "@/lib/auth/permissions";
 import { isTwoFactorEnforced } from "@/lib/auth/session";
+import { availableTrustOptions } from "@/lib/auth/trust-policy";
+import { listTrustedDevices } from "@/lib/auth/trusted-devices";
 import { countUnusedRecoveryCodes } from "@/lib/auth/totp";
 import { getAccountDetail } from "@/lib/queries/accounts";
 import { THEME_COOKIE_NAME, isThemePreference } from "@/lib/theme";
@@ -28,9 +31,10 @@ export const dynamic = "force-dynamic";
 export default async function ProfilePage() {
   const session = await requireSession();
 
-  const [account, recoveryCodesLeft, cookieStore] = await Promise.all([
+  const [account, recoveryCodesLeft, trustedDevices, cookieStore] = await Promise.all([
     getAccountDetail(session.user.uuid),
     session.user.totpEnabled ? countUnusedRecoveryCodes(session.user.uuid) : Promise.resolve(0),
+    session.user.totpEnabled ? listTrustedDevices(session.user.uuid) : Promise.resolve([]),
     cookies(),
   ]);
 
@@ -39,6 +43,7 @@ export default async function ProfilePage() {
   const rawTheme = cookieStore.get(THEME_COOKIE_NAME)?.value;
   const theme = isThemePreference(rawTheme) ? rawTheme : "system";
   const enforced = isTwoFactorEnforced();
+  const trustOptions = availableTrustOptions();
 
   const hasWildcard = account.permissions.includes(WILDCARD_PERMISSION);
   const permissionSet = new Set(account.permissions);
@@ -308,6 +313,14 @@ export default async function ProfilePage() {
               )}
             </CardContent>
           </Card>
+
+          {account.totpEnabled && trustOptions.length > 1 && (
+            <TrustedDevicesCard
+              trustDays={account.totpTrustDays}
+              trustOptions={trustOptions}
+              devices={trustedDevices}
+            />
+          )}
 
           <Card>
             <CardHeader>

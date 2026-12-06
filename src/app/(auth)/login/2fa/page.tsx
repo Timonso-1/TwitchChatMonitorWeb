@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { ShieldCheck } from "lucide-react";
+import { db } from "@/lib/db";
+import { adminUsers } from "@/lib/db/schema";
 import { getSession } from "@/lib/auth/session";
+import { effectiveTrustDays } from "@/lib/auth/trust-policy";
 import { AuthSplit } from "../../auth-split";
 import { TwoFactorForm } from "./two-factor-form";
 
@@ -15,6 +19,13 @@ export default async function TwoFactorPage() {
   if (!session.user.totpEnabled) redirect("/setup-2fa");
 
   const username = session.user.displayName ?? session.user.username;
+
+  // Die Regel steht am Account und wird von `getSession` nicht mitgeladen.
+  const [account] = await db
+    .select({ totpTrustDays: adminUsers.totpTrustDays })
+    .from(adminUsers)
+    .where(eq(adminUsers.uuid, session.userUuid))
+    .limit(1);
 
   return (
     <AuthSplit
@@ -55,7 +66,7 @@ export default async function TwoFactorPage() {
         </div>
       }
     >
-      <TwoFactorForm />
+      <TwoFactorForm trustDays={effectiveTrustDays(account?.totpTrustDays ?? 0)} />
     </AuthSplit>
   );
 }
