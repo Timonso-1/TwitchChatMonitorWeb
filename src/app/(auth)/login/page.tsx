@@ -9,7 +9,8 @@ import { LoginStatus } from "./login-status";
 export const metadata: Metadata = { title: "Anmelden" };
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ locked?: string }> }) {
+  const { locked } = await searchParams;
   const session = await getSession();
 
   if (session) {
@@ -47,6 +48,12 @@ export default async function LoginPage() {
               Melde dich mit deinem Panel-Account an.
             </p>
           </div>
+
+          {locked === "2fa" && (
+            <p role="alert" className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
+              Zu viele falsche 2FA-Codes. Aus Sicherheitsgründen ist die Anmeldung für einige Minuten gesperrt.
+            </p>
+          )}
 
           <LoginForm twoFactorEnforced={isTwoFactorEnforced()} />
 

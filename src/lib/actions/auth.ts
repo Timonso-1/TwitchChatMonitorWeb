@@ -1,13 +1,13 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, gte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { AUDIT_ACTIONS, writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { adminSessions, adminUsers } from "@/lib/db/schema";
+import { adminAuditLog, adminSessions, adminUsers } from "@/lib/db/schema";
 import { decrypt, randomToken, sha256 } from "@/lib/auth/crypto";
 import { checkPasswordStrength, hashPassword, verifyPassword } from "@/lib/auth/password";
 import {
@@ -40,6 +40,29 @@ import { errorState, fromZodError, successState, type ActionState } from "./type
 
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS ?? 5);
 const LOCKOUT_MINUTES = Number(process.env.LOCKOUT_MINUTES ?? 15);
+
+/**
+ * Zaehlt die fehlgeschlagenen 2FA-Versuche eines Accounts im Sperrfenster.
+ *
+ * Der Zaehler am Account reicht dafuer nicht: Er wird bei jeder richtigen
+ * Passworteingabe zurueckgesetzt, wer das Passwort kennt, bekaeme also mit
+ * jeder neuen Anmeldung frische Versuche. Das Audit-Protokoll haelt jeden
+ * Fehlversuch fest und ist davon unabhaengig.
+ */
+async function recentTwoFactorFailures(userUuid: string): Promise<number> {
+  const since = new Date(Date.now() - LOCKOUT_MINUTES * 60_000);
+  const [row] = await db
+    .select({ failures: count() })
+    .from(adminAuditLog)
+    .where(
+      and(
+        eq(adminAuditLog.actorUuid, userUuid),
+        eq(adminAuditLog.action, AUDIT_ACTIONS.TWO_FACTOR_FAILED),
+        gte(adminAuditLog.createdAt, since),
+      ),
+    );
+  return Number(row?.failures ?? 0);
+}
 
 /**
  * Damit ein nicht existierender Account dieselbe Laufzeit erzeugt wie ein
@@ -233,6 +256,15 @@ export async function verifyTwoFactorAction(_prev: ActionState, formData: FormDa
   }
 
   const { code, mode } = parsed.data;
+
+  // Sechs Ziffern lassen sich sonst beliebig oft durchprobieren. Nach zu vielen
+  // Fehlversuchen wird die halb angemeldete Sitzung beendet; ein neuer Versuch
+  // ist erst nach dem Sperrfenster moeglich.
+  if ((await recentTwoFactorFailures(user.uuid)) >= MAX_LOGIN_ATTEMPTS) {
+    await destroyCurrentSession();
+    redirect("/login?locked=2fa");
+  }
+
   let valid = false;
   let usedRecovery = false;
 
