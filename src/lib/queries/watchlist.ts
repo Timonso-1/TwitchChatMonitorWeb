@@ -1,7 +1,8 @@
 import "server-only";
 import { and, count, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { adminWatchTerms, messages } from "@/lib/db/schema";
+import { adminAlertTriage, adminWatchTerms, messages } from "@/lib/db/schema";
+import { normalizeTriageStatus, type TriageStatus } from "@/lib/alert-triage";
 import { inRange } from "@/lib/queries/range-filter";
 import type { ResolvedRange } from "@/lib/range";
 import { buildTermPattern, findMatches, type TermMatch, type WatchTermLike } from "@/lib/watchlist";
@@ -89,9 +90,14 @@ export interface WatchHit {
   content: string;
   receivedAt: Date;
   matches: TermMatch[];
+  /** Bearbeitungsstand; "open", solange kein Eintrag existiert. */
+  status: TriageStatus;
+  handledByName: string | null;
 }
 
 export interface WatchHitFilters {
+  /** Nur Treffer mit diesem Bearbeitungsstand. */
+  status?: TriageStatus;
   /** Nur Treffer eines bestimmten Begriffs. */
   termId?: number;
   /** UUIDs des gewählten Channels – eine Twitch-ID kann mehrere haben. */
@@ -151,6 +157,20 @@ export async function findWatchHits(
       .limit(Math.min(scanLimit, 2000)),
   ]);
 
+  const triageRows =
+    candidates.length > 0
+      ? await db
+          .select()
+          .from(adminAlertTriage)
+          .where(
+            inArray(
+              adminAlertTriage.messageId,
+              candidates.map((row) => row.id),
+            ),
+          )
+      : [];
+  const triageById = new Map(triageRows.map((row) => [row.messageId, row]));
+
   const hits: WatchHit[] = [];
 
   for (const row of candidates) {
@@ -159,7 +179,11 @@ export async function findWatchHits(
 
     if (filters.severity && !matches.some((match) => match.severity === filters.severity)) continue;
 
-    hits.push({ ...row, matches });
+    const triage = triageById.get(row.id);
+    const status = normalizeTriageStatus(triage?.status);
+    if (filters.status && status !== filters.status) continue;
+
+    hits.push({ ...row, matches, status, handledByName: triage?.handledByName ?? null });
   }
 
   const start = (filters.page - 1) * filters.pageSize;

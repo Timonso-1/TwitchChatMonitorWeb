@@ -431,6 +431,24 @@ export type NewViewerNote = typeof adminViewerNotes.$inferInsert;
 export type ViewerProfile = typeof adminViewerProfiles.$inferSelect;
 export type WatchTerm = typeof adminWatchTerms.$inferSelect;
 export type NewWatchTerm = typeof adminWatchTerms.$inferInsert;
+
+/**
+ * Bearbeitungsstatus von Wortfilter-Treffern, verknuepft ueber die Nachrichten-ID.
+ * Ein Treffer ohne Zeile ist offen; siehe lib/alert-triage.ts.
+ */
+export const adminAlertTriage = mysqlTable(
+  "admin_alert_triage",
+  {
+    messageId: bigint("message_id", { mode: "number" }).notNull(),
+    status: varchar("status", { length: 16 }).notNull(),
+    handledByUuid: char("handled_by_uuid", { length: 36 }),
+    handledByName: varchar("handled_by_name", { length: 96 }),
+    handledAt: datetime("handled_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId] }), index("idx_alert_triage_status").on(table.status)],
+);
+
+export type AlertTriage = typeof adminAlertTriage.$inferSelect;
 export type ViewerFlagRow = typeof adminViewerFlags.$inferSelect;
 export type NewViewerFlagRow = typeof adminViewerFlags.$inferInsert;
 export type AlertTarget = typeof adminAlertTargets.$inferSelect;
