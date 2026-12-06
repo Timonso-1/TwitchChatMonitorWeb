@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { and, desc, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { adminViewerFlags, messages } from "@/lib/db/schema";
@@ -60,7 +61,34 @@ function baseConditions(filters: SpamFilters): SQL[] {
   return conditions;
 }
 
+/**
+ * Spam-Verdacht, kurz zwischengespeichert.
+ *
+ * Stufe 1 gruppiert alle Nachrichten des Zeitraums nach Konto und zaehlt
+ * dabei verschiedene Texte - das ist die teuerste Abfrage des Panels und waechst
+ * mit der Tabelle. Zwei Minuten Verzoegerung sind fuer eine Verdachtsliste
+ * unerheblich. Der Zwischenspeicher haelt JSON, deshalb wird das Datum danach
+ * wieder zu einem Datumsobjekt.
+ */
 export async function getSpamSuspects(filters: SpamFilters): Promise<SpamEntry[]> {
+  const key = [
+    filters.range.fromDate,
+    filters.range.toDate,
+    filters.channelUuids?.join(',') ?? 'all',
+    filters.limit,
+  ].join(':');
+
+  const cached = await unstable_cache(() => loadSpamSuspects(filters), ['spam-suspects', key], {
+    revalidate: 120,
+  })();
+
+  return cached.map((entry) => ({
+    ...entry,
+    lastSeenAt: entry.lastSeenAt ? new Date(entry.lastSeenAt) : null,
+  }));
+}
+
+async function loadSpamSuspects(filters: SpamFilters): Promise<SpamEntry[]> {
   const where = and(...baseConditions(filters));
 
   // Stufe 1: Konten mit auffällig wenig verschiedenen Texten.
